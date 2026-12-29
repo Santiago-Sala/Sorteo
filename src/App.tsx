@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Navigate, Route, Routes, useParams } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import { SORTEOS } from './config'
 import { reservationStore } from './data/reservationStore'
 import type { Reservation, SorteoId } from './types'
@@ -253,10 +253,10 @@ function OrganizerModal({ sorteo, onClose }: { sorteo: SorteoId; onClose: () => 
   )
 }
 
-function SorteoPage() {
-  const params = useParams()
-  const sorteoId: SorteoId = params.sorteo === 'vip' ? 'vip' : 'general'
+function SorteoPage({ sorteo }: { sorteo: SorteoId }) {
+  const sorteoId = sorteo
   const config = SORTEOS[sorteoId]
+  const visiblePrizes = sorteoId === 'vip' ? SORTEOS.vip.prizes : SORTEOS.general.prizes
   const [reservations, setReservations] = useState<Reservation[]>([])
   const [selectedNumber, setSelectedNumber] = useState<number | null>(null)
   const [organizerOpen, setOrganizerOpen] = useState(false)
@@ -328,7 +328,7 @@ function SorteoPage() {
           <span />
         </div>
         <div className={`prizes-list ${sorteoId === 'vip' ? 'prizes-vip' : ''}`}>
-          {config.prizes.map((prize, index) => (
+          {visiblePrizes.map((prize, index) => (
             <div className="prize-card" key={prize}>
               <span className="prize-number">{String(index + 1).padStart(2, '0')}</span>
               <p>{prize}</p>
@@ -359,8 +359,8 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<Navigate to="/general" replace />} />
-      <Route path="/general" element={<SorteoPage />} />
-      <Route path="/vip" element={<SorteoPage />} />
+      <Route path="/general" element={<SorteoPage sorteo="general" />} />
+      <Route path="/vip" element={<SorteoPage sorteo="vip" />} />
       <Route path="*" element={<Navigate to="/general" replace />} />
     </Routes>
   )
