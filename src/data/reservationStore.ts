@@ -1,0 +1,126 @@
+import type { Reservation, SorteoId } from '../types'
+
+export interface ReservationStore {
+  list(sorteo: SorteoId): Promise<Reservation[]>
+  reserve(reservation: Omit<Reservation, 'reservadoEn'>): Promise<Reservation>
+  update(sorteo: SorteoId, numero: number, nombre: string, telefono: string): Promise<void>
+  release(sorteo: SorteoId, numero: number): Promise<void>
+}
+
+const STORAGE_KEY = 'mdq-reservations-v1'
+
+function readLocal(): Reservation[] {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]') as Reservation[]
+  } catch {
+    return []
+  }
+}
+
+function writeLocal(reservations: Reservation[]) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(reservations))
+  window.dispatchEvent(new CustomEvent('mdq-reservations-changed'))
+}
+
+class LocalReservationStore implements ReservationStore {
+  async list(sorteo: SorteoId) {
+    return readLocal().filter((item) => item.sorteo === sorteo)
+  }
+
+  async reserve(input: Omit<Reservation, 'reservadoEn'>) {
+    const reservations = readLocal()
+    if (reservations.some((item) => item.sorteo === input.sorteo && item.numero === input.numero)) {
+      throw new Error('Este número acaba de ser reservado.')
+    }
+    const reservation: Reservation = { ...input, reservadoEn: new Date().toISOString() }
+    writeLocal([...reservations, reservation])
+    return reservation
+  }
+
+  async update(sorteo: SorteoId, numero: number, nombre: string, telefono: string) {
+    const reservations = readLocal()
+    const index = reservations.findIndex((item) => item.sorteo === sorteo && item.numero === numero)
+    if (index === -1) throw new Error('Reserva no encontrada.')
+    reservations[index] = { ...reservations[index], nombre, telefono }
+    writeLocal(reservations)
+  }
+
+  async release(sorteo: SorteoId, numero: number) {
+    writeLocal(readLocal().filter((item) => !(item.sorteo === sorteo && item.numero === numero)))
+  }
+}
+
+class SupabaseReservationStore implements ReservationStore {
+  private url: string
+  private anonKey: string
+
+  constructor(url: string, anonKey: string) {
+    this.url = url
+    this.anonKey = anonKey
+  }
+
+  private async request(path: string, init: RequestInit = {}) {
+    const response = await fetch(`${this.url}/rest/v1/${path}`, {
+      ...init,
+      headers: {
+        apikey: this.anonKey,
+        Authorization: `Bearer ${this.anonKey}`,
+        'Content-Type': 'application/json',
+        ...(init.headers || {}),
+      },
+    })
+    if (!response.ok) {
+      const body = await response.text()
+      throw new Error(response.status === 409 ? 'Este número acaba de ser reservado.' : body || 'Error de persistencia')
+    }
+    return response
+  }
+
+  async list(sorteo: SorteoId) {
+    const response = await this.request(`reservas?select=sorteo,numero,nombre,telefono,reservado_en&sorteo=eq.${sorteo}&order=numero.asc`)
+    const rows = await response.json() as Array<{sorteo: SorteoId; numero: number; nombre: string; telefono: string; reservado_en: string}>
+    return rows.map((row) => ({
+      sorteo: row.sorteo,
+      numero: row.numero,
+      nombre: row.nombre,
+      telefono: row.telefono,
+      reservadoEn: row.reservado_en,
+    }))
+  }
+
+  async reserve(input: Omit<Reservation, 'reservadoEn'>) {
+    const reservadoEn = new Date().toISOString()
+    const response = await this.request('reservas', {
+      method: 'POST',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({
+        sorteo: input.sorteo,
+        numero: input.numero,
+        nombre: input.nombre,
+        telefono: input.telefono,
+        reservado_en: reservadoEn,
+      }),
+    })
+    const [row] = await response.json() as Array<{numero: number}>
+    return { ...input, reservadoEn: reservadoEn, numero: row?.numero ?? input.numero }
+  }
+
+  async update(sorteo: SorteoId, numero: number, nombre: string, telefono: string) {
+    await this.request(`reservas?sorteo=eq.${sorteo}&numero=eq.${numero}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ nombre, telefono }),
+    })
+  }
+
+  async release(sorteo: SorteoId, numero: number) {
+    await this.request(`reservas?sorteo=eq.${sorteo}&numero=eq.${numero}`, { method: 'DELETE' })
+  }
+}
+
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
+const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+
+export const reservationStore: ReservationStore =
+  supabaseUrl && supabaseKey
+    ? new SupabaseReservationStore(supabaseUrl.replace(/\/$/, ''), supabaseKey)
+    : new LocalReservationStore()
