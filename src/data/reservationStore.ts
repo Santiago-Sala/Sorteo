@@ -29,6 +29,10 @@ class LocalReservationStore implements ReservationStore {
 
   async reserve(input: Omit<Reservation, 'reservadoEn'>) {
     const reservations = readLocal()
+    const telefono = input.telefono.replace(/\D/g, '')
+    if (reservations.some((item) => item.telefono.replace(/\D/g, '') === telefono)) {
+      throw new Error('Este teléfono ya tiene un número reservado.')
+    }
     if (reservations.some((item) => item.sorteo === input.sorteo && item.numero === input.numero)) {
       throw new Error('Este número acaba de ser reservado.')
     }
@@ -39,6 +43,13 @@ class LocalReservationStore implements ReservationStore {
 
   async update(sorteo: SorteoId, numero: number, nombre: string, telefono: string) {
     const reservations = readLocal()
+    const cleanPhone = telefono.replace(/\D/g, '')
+    if (reservations.some((item) =>
+      !(item.sorteo === sorteo && item.numero === numero) &&
+      item.telefono.replace(/\D/g, '') === cleanPhone
+    )) {
+      throw new Error('Ese teléfono ya tiene un número reservado.')
+    }
     const index = reservations.findIndex((item) => item.sorteo === sorteo && item.numero === numero)
     if (index === -1) throw new Error('Reserva no encontrada.')
     reservations[index] = { ...reservations[index], nombre, telefono }
@@ -71,7 +82,7 @@ class SupabaseReservationStore implements ReservationStore {
     })
     if (!response.ok) {
       const body = await response.text()
-      throw new Error(response.status === 409 ? 'Este número acaba de ser reservado.' : body || 'Error de persistencia')
+      throw new Error(response.status === 409 ? 'Este número o teléfono acaba de ser reservado.' : body || 'Error de persistencia')
     }
     return response
   }
@@ -89,6 +100,13 @@ class SupabaseReservationStore implements ReservationStore {
   }
 
   async reserve(input: Omit<Reservation, 'reservadoEn'>) {
+    const existingResponse = await this.request(
+      `reservas?select=sorteo,numero&telefono=eq.${encodeURIComponent(input.telefono)}`,
+    )
+    const existing = await existingResponse.json() as Array<{sorteo: SorteoId; numero: number}>
+    if (existing.length) {
+      throw new Error(`Este teléfono ya tiene reservado el número ${existing[0].numero}.`)
+    }
     const reservadoEn = new Date().toISOString()
     const response = await this.request('reservas', {
       method: 'POST',
@@ -106,6 +124,13 @@ class SupabaseReservationStore implements ReservationStore {
   }
 
   async update(sorteo: SorteoId, numero: number, nombre: string, telefono: string) {
+    const existingResponse = await this.request(
+      `reservas?select=sorteo,numero&telefono=eq.${encodeURIComponent(telefono)}`
+    )
+    const existing = await existingResponse.json() as Array<{sorteo: SorteoId; numero: number}>
+    if (existing.some((item) => !(item.sorteo === sorteo && item.numero === numero))) {
+      throw new Error('Ese teléfono ya tiene un número reservado.')
+    }
     await this.request(`reservas?sorteo=eq.${sorteo}&numero=eq.${numero}`, {
       method: 'PATCH',
       body: JSON.stringify({ nombre, telefono }),

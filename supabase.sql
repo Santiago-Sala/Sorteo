@@ -7,6 +7,10 @@ create table if not exists public.reservas (
   primary key (sorteo, numero)
 );
 
+-- Un teléfono puede tener un único número en ambos sorteos.
+create unique index if not exists reservas_telefono_unico
+  on public.reservas (telefono);
+
 alter table public.reservas enable row level security;
 
 -- Permite operación desde el navegador con la anon key.
