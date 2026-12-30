@@ -1,4 +1,5 @@
 import type { Reservation, SorteoId } from '../types'
+import { normalizePhone } from '../utils'
 
 export interface ReservationStore {
   list(sorteo: SorteoId): Promise<Reservation[]>
@@ -24,29 +25,31 @@ function writeLocal(reservations: Reservation[]) {
 
 class LocalReservationStore implements ReservationStore {
   async list(sorteo: SorteoId) {
-    return readLocal().filter((item) => item.sorteo === sorteo)
+    return readLocal()
+      .filter((item) => item.sorteo === sorteo)
+      .map((item) => ({ ...item, telefono: normalizePhone(item.telefono) }))
   }
 
   async reserve(input: Omit<Reservation, 'reservadoEn'>) {
     const reservations = readLocal()
-    const telefono = input.telefono.replace(/\D/g, '')
-    if (reservations.some((item) => item.telefono.replace(/\D/g, '') === telefono)) {
+    const telefono = normalizePhone(input.telefono)
+    if (reservations.some((item) => normalizePhone(item.telefono) === telefono)) {
       throw new Error('Este teléfono ya tiene un número reservado.')
     }
     if (reservations.some((item) => item.sorteo === input.sorteo && item.numero === input.numero)) {
       throw new Error('Este número acaba de ser reservado.')
     }
-    const reservation: Reservation = { ...input, reservadoEn: new Date().toISOString() }
+    const reservation: Reservation = { ...input, telefono, reservadoEn: new Date().toISOString() }
     writeLocal([...reservations, reservation])
     return reservation
   }
 
   async update(sorteo: SorteoId, numero: number, nombre: string, telefono: string) {
     const reservations = readLocal()
-    const cleanPhone = telefono.replace(/\D/g, '')
+    const cleanPhone = normalizePhone(telefono)
     if (reservations.some((item) =>
       !(item.sorteo === sorteo && item.numero === numero) &&
-      item.telefono.replace(/\D/g, '') === cleanPhone
+      normalizePhone(item.telefono) === cleanPhone
     )) {
       throw new Error('Ese teléfono ya tiene un número reservado.')
     }
@@ -100,8 +103,9 @@ class SupabaseReservationStore implements ReservationStore {
   }
 
   async reserve(input: Omit<Reservation, 'reservadoEn'>) {
+    const telefono = normalizePhone(input.telefono)
     const existingResponse = await this.request(
-      `reservas?select=sorteo,numero&telefono=eq.${encodeURIComponent(input.telefono)}`,
+      `reservas?select=sorteo,numero,telefono_normalizado&telefono_normalizado=eq.${encodeURIComponent(telefono)}`,
     )
     const existing = await existingResponse.json() as Array<{sorteo: SorteoId; numero: number}>
     if (existing.length) {
@@ -115,17 +119,18 @@ class SupabaseReservationStore implements ReservationStore {
         sorteo: input.sorteo,
         numero: input.numero,
         nombre: input.nombre,
-        telefono: input.telefono,
+        telefono,
         reservado_en: reservadoEn,
       }),
     })
     const [row] = await response.json() as Array<{numero: number}>
-    return { ...input, reservadoEn: reservadoEn, numero: row?.numero ?? input.numero }
+    return { ...input, telefono, reservadoEn: reservadoEn, numero: row?.numero ?? input.numero }
   }
 
   async update(sorteo: SorteoId, numero: number, nombre: string, telefono: string) {
+    const cleanPhone = normalizePhone(telefono)
     const existingResponse = await this.request(
-      `reservas?select=sorteo,numero&telefono=eq.${encodeURIComponent(telefono)}`
+      `reservas?select=sorteo,numero,telefono_normalizado&telefono_normalizado=eq.${encodeURIComponent(cleanPhone)}`
     )
     const existing = await existingResponse.json() as Array<{sorteo: SorteoId; numero: number}>
     if (existing.some((item) => !(item.sorteo === sorteo && item.numero === numero))) {
@@ -133,7 +138,7 @@ class SupabaseReservationStore implements ReservationStore {
     }
     await this.request(`reservas?sorteo=eq.${sorteo}&numero=eq.${numero}`, {
       method: 'PATCH',
-      body: JSON.stringify({ nombre, telefono }),
+      body: JSON.stringify({ nombre, telefono: cleanPhone }),
     })
   }
 

@@ -7,9 +7,33 @@ create table if not exists public.reservas (
   primary key (sorteo, numero)
 );
 
--- Un teléfono puede tener un único número en ambos sorteos.
+create or replace function public.normalizar_telefono(valor text)
+returns text
+language sql
+immutable
+as $$
+  select case
+    when digits like '54%' then
+      case
+        when substr(digits, 3, 1) = '9' then substr(digits, 4)
+        else substr(digits, 3)
+      end
+    when digits like '9%' then substr(digits, 2)
+    when digits like '0%' then substr(digits, 2)
+    else digits
+  end
+  from (select regexp_replace(coalesce(valor, ''), '[^0-9]', '', 'g') as digits) normalized
+$$;
+
+update public.reservas
+set telefono = public.normalizar_telefono(telefono);
+
+alter table public.reservas
+  add column if not exists telefono_normalizado text
+  generated always as (public.normalizar_telefono(telefono)) stored;
+
 create unique index if not exists reservas_telefono_unico
-  on public.reservas (telefono);
+  on public.reservas (telefono_normalizado);
 
 alter table public.reservas enable row level security;
 

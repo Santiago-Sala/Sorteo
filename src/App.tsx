@@ -278,7 +278,7 @@ function SorteoPage({ sorteo }: { sorteo: SorteoId }) {
       ])
       const stillReserved = allForBrowser
         .flat()
-        .some((item) => item.telefono.replace(/\D/g, '') === savedReservation.telefono.replace(/\D/g, ''))
+        .some((item) => normalizePhone(item.telefono) === normalizePhone(savedReservation.telefono))
       setBrowserLocked(stillReserved)
     } catch {
       setBrowserLocked(false)

@@ -1,5 +1,17 @@
 export function normalizePhone(value: string) {
-  return value.replace(/\D/g, '')
+  let digits = value.replace(/\D/g, '')
+
+  if (digits.startsWith('54')) {
+    digits = digits.slice(2)
+  }
+  if (digits.startsWith('9')) {
+    digits = digits.slice(1)
+  }
+  if (digits.startsWith('0')) {
+    digits = digits.slice(1)
+  }
+
+  return digits
 }
 
 export function formatNumber(value: number) {
