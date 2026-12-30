@@ -265,7 +265,20 @@ function SorteoPage({ sorteo }: { sorteo: SorteoId }) {
   async function load() {
     const items = await reservationStore.list(sorteoId)
     setReservations(items)
-    const saved = localStorage.getItem('mdq-browser-reservations')
+    let saved = localStorage.getItem('mdq-browser-reservations')
+    if (!saved) {
+      const legacy = localStorage.getItem('mdq-browser-reservation')
+      if (legacy) {
+        try {
+          const legacyReservation = JSON.parse(legacy) as { telefono: string; numero: number; sorteo: SorteoId }
+          saved = JSON.stringify([legacyReservation])
+          localStorage.setItem('mdq-browser-reservations', saved)
+          localStorage.removeItem('mdq-browser-reservation')
+        } catch {
+          saved = null
+        }
+      }
+    }
     if (!saved) {
       setBrowserLocked(false)
       return
@@ -316,7 +329,9 @@ function SorteoPage({ sorteo }: { sorteo: SorteoId }) {
 
       <section className="numbers-section" aria-label="Números disponibles">
         {browserLocked && (
-          <p className="browser-reserved-message">Ya reservaste un número. No puedes seleccionar otro.</p>
+          <p className="browser-reserved-message">
+            Ya reservaste un número en este sorteo. No puedes seleccionar otro.
+          </p>
         )}
         <div className="numbers-grid">
           {Array.from({ length: config.total }, (_, index) => index + 1).map((numero) => {
