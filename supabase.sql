@@ -12,17 +12,32 @@ returns text
 language sql
 immutable
 as $$
-  select case
-    when digits like '54%' then
-      case
-        when substr(digits, 3, 1) = '9' then substr(digits, 4)
-        else substr(digits, 3)
-      end
-    when digits like '9%' then substr(digits, 2)
-    when digits like '0%' then substr(digits, 2)
-    else digits
-  end
-  from (select regexp_replace(coalesce(valor, ''), '[^0-9]', '', 'g') as digits) normalized
+  select
+    case
+      when substr(digits, 1, 2) = '11'
+        and substr(digits, 3, 2) = '15'
+        then substr(digits, 1, 2) || substr(digits, 5)
+      when substr(digits, 4, 2) = '15'
+        then substr(digits, 1, 3) || substr(digits, 6)
+      when substr(digits, 5, 2) = '15'
+        then substr(digits, 1, 4) || substr(digits, 7)
+      else digits
+    end
+  from (
+    select case
+      when raw like '54%' then
+        case
+          when substr(raw, 3, 1) = '9' then substr(raw, 4)
+          else substr(raw, 3)
+        end
+      when raw like '9%' then substr(raw, 2)
+      when raw like '0%' then substr(raw, 2)
+      else raw
+    end as digits
+    from (
+      select regexp_replace(coalesce(valor, ''), '[^0-9]', '', 'g') as raw
+    ) cleaned
+  ) normalized
 $$;
 
 update public.reservas

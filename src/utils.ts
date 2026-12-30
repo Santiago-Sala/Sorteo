@@ -11,6 +11,14 @@ export function normalizePhone(value: string) {
     digits = digits.slice(1)
   }
 
+  if (digits.startsWith('11') && digits.slice(2, 4) === '15') {
+    digits = `${digits.slice(0, 2)}${digits.slice(4)}`
+  } else if (digits.slice(3, 5) === '15') {
+    digits = `${digits.slice(0, 3)}${digits.slice(5)}`
+  } else if (digits.slice(4, 6) === '15') {
+    digits = `${digits.slice(0, 4)}${digits.slice(6)}`
+  }
+
   return digits
 }
 
