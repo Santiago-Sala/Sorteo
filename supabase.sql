@@ -67,7 +67,7 @@ begin
   ) then
     raise exception 'Este teléfono ya tiene un número reservado.'
       using errcode = '23505';
-  end;
+  end if;
 
   new.telefono = public.normalizar_telefono(new.telefono);
   return new;
