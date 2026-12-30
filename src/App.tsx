@@ -108,8 +108,8 @@ function OrganizerModal({ sorteo, onClose }: { sorteo: SorteoId; onClose: () => 
     event.preventDefault()
     const configuredPin =
       sorteo === 'general'
-        ? ((import.meta.env.VITE_GENERAL_PIN as string | undefined) || '2026')
-        : ((import.meta.env.VITE_VIP_PIN as string | undefined) || '2026')
+        ? ((import.meta.env.VITE_GENERAL_PIN as string | undefined) || '051120')
+        : ((import.meta.env.VITE_VIP_PIN as string | undefined) || '051120')
     if (pin === configuredPin) {
       setUnlocked(true)
       setError('')

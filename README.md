@@ -23,4 +23,4 @@ La tabla usa clave única `(sorteo, numero)`, por lo que las reservas simultáne
 
 ## PIN de organizador
 
-Configurá `VITE_GENERAL_PIN` y `VITE_VIP_PIN` en `.env.local`. Si no están definidos, ambos sorteos usan `2026`.
+Configurá `VITE_GENERAL_PIN` y `VITE_VIP_PIN` en `.env.local`. Si no están definidos, ambos sorteos usan `051120`.
