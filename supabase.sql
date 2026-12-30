@@ -50,6 +50,37 @@ alter table public.reservas
 create unique index if not exists reservas_telefono_unico
   on public.reservas (telefono_normalizado);
 
+create or replace function public.bloquear_telefono_duplicado()
+returns trigger
+language plpgsql
+as $$
+begin
+  if exists (
+    select 1
+    from public.reservas existente
+    where existente.telefono_normalizado =
+      public.normalizar_telefono(new.telefono)
+      and not (
+        existente.sorteo = new.sorteo
+        and existente.numero = new.numero
+      )
+  ) then
+    raise exception 'Este teléfono ya tiene un número reservado.'
+      using errcode = '23505';
+  end;
+
+  new.telefono = public.normalizar_telefono(new.telefono);
+  return new;
+end;
+$$;
+
+drop trigger if exists reservas_bloquear_telefono_duplicado on public.reservas;
+create trigger reservas_bloquear_telefono_duplicado
+  before insert or update of nombre, telefono, sorteo, numero
+  on public.reservas
+  for each row
+  execute function public.bloquear_telefono_duplicado();
+
 alter table public.reservas enable row level security;
 
 -- Permite operación desde el navegador con la anon key.
