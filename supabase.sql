@@ -1,3 +1,6 @@
+-- El índice antiguo global debe eliminarse antes de recrear la restricción por sorteo.
+drop index if exists public.reservas_telefono_unico;
+
 create table if not exists public.reservas (
   sorteo text not null check (sorteo in ('general', 'vip')),
   numero integer not null,
@@ -46,6 +49,8 @@ set telefono = public.normalizar_telefono(telefono);
 alter table public.reservas
   add column if not exists telefono_normalizado text
   generated always as (public.normalizar_telefono(telefono)) stored;
+
+drop index if exists public.reservas_telefono_unico;
 
 create unique index if not exists reservas_sorteo_telefono_unico
   on public.reservas (sorteo, telefono_normalizado);
