@@ -1,6 +1,3 @@
--- El índice antiguo global debe eliminarse antes de recrear la restricción por sorteo.
-drop index if exists public.reservas_telefono_unico;
-
 create table if not exists public.reservas (
   sorteo text not null check (sorteo in ('general', 'vip')),
   numero integer not null,
@@ -55,7 +52,7 @@ alter table public.reservas
 drop index if exists public.reservas_telefono_unico;
 
 drop index if exists public.reservas_sorteo_telefono_unico;
-create unique index if not exists reservas_sorteo_telefono_unico
+create unique index reservas_sorteo_telefono_unico
   on public.reservas (sorteo, telefono_normalizado);
 
 create or replace function public.bloquear_telefono_duplicado()
