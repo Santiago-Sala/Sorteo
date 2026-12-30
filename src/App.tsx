@@ -265,21 +265,14 @@ function SorteoPage({ sorteo }: { sorteo: SorteoId }) {
   async function load() {
     const items = await reservationStore.list(sorteoId)
     setReservations(items)
-    const saved = localStorage.getItem('mdq-browser-reservation')
+    const saved = localStorage.getItem('mdq-browser-reservations')
     if (!saved) {
       setBrowserLocked(false)
       return
     }
     try {
-      const savedReservation = JSON.parse(saved) as { telefono: string }
-      const allForBrowser = await Promise.all([
-        reservationStore.list('general'),
-        reservationStore.list('vip'),
-      ])
-      const stillReserved = allForBrowser
-        .flat()
-        .some((item) => normalizePhone(item.telefono) === normalizePhone(savedReservation.telefono))
-      setBrowserLocked(stillReserved)
+      const savedReservations = JSON.parse(saved) as Array<{ sorteo: SorteoId }>
+      setBrowserLocked(savedReservations.some((item) => item.sorteo === sorteoId))
     } catch {
       setBrowserLocked(false)
     }
@@ -377,9 +370,16 @@ function SorteoPage({ sorteo }: { sorteo: SorteoId }) {
           numero={selectedNumber}
           onClose={() => setSelectedNumber(null)}
           onReserved={(reservation) => {
+            const saved = localStorage.getItem('mdq-browser-reservations')
+            const savedReservations = saved
+              ? JSON.parse(saved) as Array<{ telefono: string; numero: number; sorteo: SorteoId }>
+              : []
+            if (!savedReservations.some((item) => item.sorteo === reservation.sorteo)) {
+              savedReservations.push(reservation)
+            }
             localStorage.setItem(
-              'mdq-browser-reservation',
-              JSON.stringify({ telefono: reservation.telefono, numero: reservation.numero, sorteo: reservation.sorteo }),
+              'mdq-browser-reservations',
+              JSON.stringify(savedReservations),
             )
             setBrowserLocked(true)
             void load()

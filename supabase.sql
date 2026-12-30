@@ -47,8 +47,8 @@ alter table public.reservas
   add column if not exists telefono_normalizado text
   generated always as (public.normalizar_telefono(telefono)) stored;
 
-create unique index if not exists reservas_telefono_unico
-  on public.reservas (telefono_normalizado);
+create unique index if not exists reservas_sorteo_telefono_unico
+  on public.reservas (sorteo, telefono_normalizado);
 
 create or replace function public.bloquear_telefono_duplicado()
 returns trigger
@@ -58,8 +58,9 @@ begin
   if exists (
     select 1
     from public.reservas existente
-    where existente.telefono_normalizado =
-      public.normalizar_telefono(new.telefono)
+    where existente.sorteo = new.sorteo
+      and existente.telefono_normalizado =
+        public.normalizar_telefono(new.telefono)
       and not (
         existente.sorteo = new.sorteo
         and existente.numero = new.numero
@@ -67,6 +68,17 @@ begin
   ) then
     raise exception 'Este teléfono ya tiene un número reservado.'
       using errcode = '23505';
+  end if;
+
+  if new.sorteo = 'vip' and not exists (
+    select 1
+    from public.reservas general
+    where general.sorteo = 'general'
+      and general.telefono_normalizado =
+        public.normalizar_telefono(new.telefono)
+  ) then
+    raise exception 'Para participar en VIP primero necesitás tener un número reservado en el sorteo General.'
+      using errcode = '23514';
   end if;
 
   new.telefono = public.normalizar_telefono(new.telefono);

@@ -33,8 +33,17 @@ class LocalReservationStore implements ReservationStore {
   async reserve(input: Omit<Reservation, 'reservadoEn'>) {
     const reservations = readLocal()
     const telefono = normalizePhone(input.telefono)
-    if (reservations.some((item) => normalizePhone(item.telefono) === telefono)) {
-      throw new Error('Este teléfono ya tiene un número reservado.')
+    if (reservations.some((item) =>
+      item.sorteo === input.sorteo &&
+      normalizePhone(item.telefono) === telefono
+    )) {
+      throw new Error(`Este teléfono ya tiene un número reservado en el sorteo ${input.sorteo}.`)
+    }
+    if (input.sorteo === 'vip' && !reservations.some((item) =>
+      item.sorteo === 'general' &&
+      normalizePhone(item.telefono) === telefono
+    )) {
+      throw new Error('Para participar en VIP primero necesitás tener un número reservado en el sorteo General.')
     }
     if (reservations.some((item) => item.sorteo === input.sorteo && item.numero === input.numero)) {
       throw new Error('Este número acaba de ser reservado.')
@@ -48,6 +57,7 @@ class LocalReservationStore implements ReservationStore {
     const reservations = readLocal()
     const cleanPhone = normalizePhone(telefono)
     if (reservations.some((item) =>
+      item.sorteo === sorteo &&
       !(item.sorteo === sorteo && item.numero === numero) &&
       normalizePhone(item.telefono) === cleanPhone
     )) {
@@ -104,8 +114,17 @@ class SupabaseReservationStore implements ReservationStore {
 
   async reserve(input: Omit<Reservation, 'reservadoEn'>) {
     const telefono = normalizePhone(input.telefono)
+    if (input.sorteo === 'vip') {
+      const generalResponse = await this.request(
+        `reservas?select=sorteo,numero&telefono_normalizado=eq.${encodeURIComponent(telefono)}&sorteo=eq.general`,
+      )
+      const general = await generalResponse.json() as Array<{numero: number}>
+      if (!general.length) {
+        throw new Error('Para participar en VIP primero necesitás tener un número reservado en el sorteo General.')
+      }
+    }
     const existingResponse = await this.request(
-      `reservas?select=sorteo,numero,telefono_normalizado&telefono_normalizado=eq.${encodeURIComponent(telefono)}`,
+      `reservas?select=sorteo,numero,telefono_normalizado&telefono_normalizado=eq.${encodeURIComponent(telefono)}&sorteo=eq.${input.sorteo}`,
     )
     const existing = await existingResponse.json() as Array<{sorteo: SorteoId; numero: number}>
     if (existing.length) {
@@ -130,7 +149,7 @@ class SupabaseReservationStore implements ReservationStore {
   async update(sorteo: SorteoId, numero: number, nombre: string, telefono: string) {
     const cleanPhone = normalizePhone(telefono)
     const existingResponse = await this.request(
-      `reservas?select=sorteo,numero,telefono_normalizado&telefono_normalizado=eq.${encodeURIComponent(cleanPhone)}`
+      `reservas?select=sorteo,numero,telefono_normalizado&telefono_normalizado=eq.${encodeURIComponent(cleanPhone)}&sorteo=eq.${sorteo}`
     )
     const existing = await existingResponse.json() as Array<{sorteo: SorteoId; numero: number}>
     if (existing.some((item) => !(item.sorteo === sorteo && item.numero === numero))) {
