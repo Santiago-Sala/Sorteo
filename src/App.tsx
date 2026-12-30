@@ -28,7 +28,7 @@ function ReservaModal({ sorteo, numero, onClose, onReserved }: {
   sorteo: SorteoId
   numero: number
   onClose: () => void
-  onReserved: () => void
+  onReserved: (reservation: Reservation) => void
 }) {
   const [nombre, setNombre] = useState('')
   const [telefono, setTelefono] = useState('')
@@ -45,13 +45,13 @@ function ReservaModal({ sorteo, numero, onClose, onReserved }: {
     setSaving(true)
     setError('')
     try {
-      await reservationStore.reserve({
+      const reservation = await reservationStore.reserve({
         sorteo,
         numero,
         nombre: nombre.trim(),
         telefono: cleanPhone,
       })
-      onReserved()
+      onReserved(reservation)
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo reservar el número.')
@@ -260,9 +260,29 @@ function SorteoPage({ sorteo }: { sorteo: SorteoId }) {
   const [reservations, setReservations] = useState<Reservation[]>([])
   const [selectedNumber, setSelectedNumber] = useState<number | null>(null)
   const [organizerOpen, setOrganizerOpen] = useState(false)
+  const [browserLocked, setBrowserLocked] = useState(false)
 
   async function load() {
-    setReservations(await reservationStore.list(sorteoId))
+    const items = await reservationStore.list(sorteoId)
+    setReservations(items)
+    const saved = localStorage.getItem('mdq-browser-reservation')
+    if (!saved) {
+      setBrowserLocked(false)
+      return
+    }
+    try {
+      const savedReservation = JSON.parse(saved) as { telefono: string }
+      const allForBrowser = await Promise.all([
+        reservationStore.list('general'),
+        reservationStore.list('vip'),
+      ])
+      const stillReserved = allForBrowser
+        .flat()
+        .some((item) => item.telefono.replace(/\D/g, '') === savedReservation.telefono.replace(/\D/g, ''))
+      setBrowserLocked(stillReserved)
+    } catch {
+      setBrowserLocked(false)
+    }
   }
 
   useEffect(() => {
@@ -302,6 +322,9 @@ function SorteoPage({ sorteo }: { sorteo: SorteoId }) {
       </section>
 
       <section className="numbers-section" aria-label="Números disponibles">
+        {browserLocked && (
+          <p className="browser-reserved-message">Ya reservaste un número. No puedes seleccionar otro.</p>
+        )}
         <div className="numbers-grid">
           {Array.from({ length: config.total }, (_, index) => index + 1).map((numero) => {
             const isOccupied = occupied.has(numero)
@@ -310,9 +333,15 @@ function SorteoPage({ sorteo }: { sorteo: SorteoId }) {
                 type="button"
                 key={numero}
                 className={`number-cell ${isOccupied ? 'occupied' : ''}`}
-                onClick={() => !isOccupied && setSelectedNumber(numero)}
-                disabled={isOccupied}
-                aria-label={isOccupied ? `Número ${formatNumber(numero)}, reservado` : `Reservar número ${formatNumber(numero)}`}
+                onClick={() => !isOccupied && !browserLocked && setSelectedNumber(numero)}
+                disabled={isOccupied || browserLocked}
+                aria-label={
+                  browserLocked
+                    ? 'Ya reservaste un número'
+                    : isOccupied
+                      ? `Número ${formatNumber(numero)}, reservado`
+                      : `Reservar número ${formatNumber(numero)}`
+                }
               >
                 {isOccupied ? <span className="reserved-label">Reservado</span> : formatNumber(numero)}
               </button>
@@ -347,7 +376,14 @@ function SorteoPage({ sorteo }: { sorteo: SorteoId }) {
           sorteo={sorteoId}
           numero={selectedNumber}
           onClose={() => setSelectedNumber(null)}
-          onReserved={load}
+          onReserved={(reservation) => {
+            localStorage.setItem(
+              'mdq-browser-reservation',
+              JSON.stringify({ telefono: reservation.telefono, numero: reservation.numero, sorteo: reservation.sorteo }),
+            )
+            setBrowserLocked(true)
+            void load()
+          }}
         />
       )}
       {organizerOpen && <OrganizerModal sorteo={sorteoId} onClose={() => setOrganizerOpen(false)} />}

@@ -145,6 +145,17 @@
   gap: 8px;
 }
 
+.browser-reserved-message {
+  margin: 0 0 10px;
+  border: 1px solid rgba(212, 180, 106, 0.36);
+  padding: 9px 12px;
+  color: var(--gold-light);
+  background: rgba(212, 180, 106, 0.08);
+  text-align: center;
+  font-size: 12px;
+  letter-spacing: 0.3px;
+}
+
 .number-cell {
   aspect-ratio: 1.35;
   min-height: 38px;
