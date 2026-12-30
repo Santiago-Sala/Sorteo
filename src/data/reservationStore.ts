@@ -39,12 +39,6 @@ class LocalReservationStore implements ReservationStore {
     )) {
       throw new Error(`Este teléfono ya tiene un número reservado en el sorteo ${input.sorteo}.`)
     }
-    if (input.sorteo === 'vip' && !reservations.some((item) =>
-      item.sorteo === 'general' &&
-      normalizePhone(item.telefono) === telefono
-    )) {
-      throw new Error('Para participar en VIP primero necesitás tener un número reservado en el sorteo General.')
-    }
     if (reservations.some((item) => item.sorteo === input.sorteo && item.numero === input.numero)) {
       throw new Error('Este número acaba de ser reservado.')
     }
@@ -114,15 +108,6 @@ class SupabaseReservationStore implements ReservationStore {
 
   async reserve(input: Omit<Reservation, 'reservadoEn'>) {
     const telefono = normalizePhone(input.telefono)
-    if (input.sorteo === 'vip') {
-      const generalResponse = await this.request(
-        `reservas?select=sorteo,numero&telefono_normalizado=eq.${encodeURIComponent(telefono)}&sorteo=eq.general`,
-      )
-      const general = await generalResponse.json() as Array<{numero: number}>
-      if (!general.length) {
-        throw new Error('Para participar en VIP primero necesitás tener un número reservado en el sorteo General.')
-      }
-    }
     const existingResponse = await this.request(
       `reservas?select=sorteo,numero,telefono_normalizado&telefono_normalizado=eq.${encodeURIComponent(telefono)}&sorteo=eq.${input.sorteo}`,
     )

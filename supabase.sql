@@ -75,17 +75,6 @@ begin
       using errcode = '23505';
   end if;
 
-  if new.sorteo = 'vip' and not exists (
-    select 1
-    from public.reservas general
-    where general.sorteo = 'general'
-      and general.telefono_normalizado =
-        public.normalizar_telefono(new.telefono)
-  ) then
-    raise exception 'Para participar en VIP primero necesitás tener un número reservado en el sorteo General.'
-      using errcode = '23514';
-  end if;
-
   new.telefono = public.normalizar_telefono(new.telefono);
   return new;
 end;
