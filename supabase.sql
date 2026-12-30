@@ -10,6 +10,8 @@ create table if not exists public.reservas (
   primary key (sorteo, numero)
 );
 
+drop trigger if exists reservas_bloquear_telefono_duplicado on public.reservas;
+
 create or replace function public.normalizar_telefono(valor text)
 returns text
 language sql
