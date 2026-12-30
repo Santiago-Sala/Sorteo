@@ -54,6 +54,7 @@ alter table public.reservas
 
 drop index if exists public.reservas_telefono_unico;
 
+drop index if exists public.reservas_sorteo_telefono_unico;
 create unique index if not exists reservas_sorteo_telefono_unico
   on public.reservas (sorteo, telefono_normalizado);
 
