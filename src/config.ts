@@ -18,7 +18,7 @@ export const SORTEOS: Record<SorteoId, SorteoConfig> = {
     label: 'Sorteo General',
     title: 'CIERRE DE AÑO 2026',
     subtitle: 'Gracias por ser parte de este año increíble.',
-    total: 200,
+    total: 300,
     prizeCount: '9 PREMIOS',
     prizes: [
       '1º Orden de compra $50.000 para usar en nuestro catálogo',
