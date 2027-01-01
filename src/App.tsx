@@ -24,11 +24,12 @@ function Modal({ open, title, onClose, children }: {
   )
 }
 
-function ReservaModal({ sorteo, numero, onClose, onReserved }: {
+function ReservaModal({ sorteo, numero, onClose, onReserved, onConflict }: {
   sorteo: SorteoId
   numero: number
   onClose: () => void
   onReserved: (reservation: Reservation) => void
+  onConflict: () => void
 }) {
   const [nombre, setNombre] = useState('')
   const [telefono, setTelefono] = useState('')
@@ -55,6 +56,7 @@ function ReservaModal({ sorteo, numero, onClose, onReserved }: {
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo reservar el número.')
+      onConflict()
     } finally {
       setSaving(false)
     }
@@ -285,7 +287,12 @@ function SorteoPage({ sorteo }: { sorteo: SorteoId }) {
     }
     try {
       const savedReservations = JSON.parse(saved) as Array<{ sorteo: SorteoId }>
-      setBrowserLocked(savedReservations.some((item) => item.sorteo === sorteoId))
+      const sorteoReservations = savedReservations.filter((item) => item.sorteo === sorteoId)
+      setBrowserLocked(
+        sorteoId === 'vip'
+          ? sorteoReservations.length >= 2
+          : sorteoReservations.length >= 1,
+      )
     } catch {
       setBrowserLocked(false)
     }
@@ -294,11 +301,19 @@ function SorteoPage({ sorteo }: { sorteo: SorteoId }) {
   useEffect(() => {
     void load()
     const refresh = () => void load()
-    window.addEventListener('mdq-reservations-changed', refresh)
-    const interval = window.setInterval(refresh, 15000)
+    const unsubscribe = reservationStore.subscribe(sorteoId, refresh)
+    const interval = window.setInterval(refresh, 2000)
+    const refreshOnFocus = () => void load()
+    const refreshOnVisibility = () => {
+      if (document.visibilityState === 'visible') void load()
+    }
+    window.addEventListener('focus', refreshOnFocus)
+    document.addEventListener('visibilitychange', refreshOnVisibility)
     return () => {
-      window.removeEventListener('mdq-reservations-changed', refresh)
+      unsubscribe()
       window.clearInterval(interval)
+      window.removeEventListener('focus', refreshOnFocus)
+      document.removeEventListener('visibilitychange', refreshOnVisibility)
     }
   }, [sorteoId])
 
@@ -330,7 +345,9 @@ function SorteoPage({ sorteo }: { sorteo: SorteoId }) {
       <section className="numbers-section" aria-label="Números disponibles">
         {browserLocked && (
           <p className="browser-reserved-message">
-            Ya reservaste un número en este sorteo. No puedes seleccionar otro.
+            {sorteoId === 'vip'
+              ? 'Ya reservaste los 2 números disponibles para tu teléfono en este sorteo.'
+              : 'Ya reservaste un número en este sorteo. No puedes seleccionar otro.'}
           </p>
         )}
         <div className="numbers-grid">
@@ -384,19 +401,27 @@ function SorteoPage({ sorteo }: { sorteo: SorteoId }) {
           sorteo={sorteoId}
           numero={selectedNumber}
           onClose={() => setSelectedNumber(null)}
+          onConflict={() => void load()}
           onReserved={(reservation) => {
             const saved = localStorage.getItem('mdq-browser-reservations')
             const savedReservations = saved
               ? JSON.parse(saved) as Array<{ telefono: string; numero: number; sorteo: SorteoId }>
               : []
-            if (!savedReservations.some((item) => item.sorteo === reservation.sorteo)) {
+            if (!savedReservations.some((item) =>
+              item.sorteo === reservation.sorteo && item.numero === reservation.numero
+            )) {
               savedReservations.push(reservation)
             }
             localStorage.setItem(
               'mdq-browser-reservations',
               JSON.stringify(savedReservations),
             )
-            setBrowserLocked(true)
+            const sorteoReservations = savedReservations.filter((item) => item.sorteo === reservation.sorteo)
+            setBrowserLocked(
+              reservation.sorteo === 'vip'
+                ? sorteoReservations.length >= 2
+                : true,
+            )
             void load()
           }}
         />

@@ -1,11 +1,13 @@
 import type { Reservation, SorteoId } from '../types'
 import { normalizePhone } from '../utils'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
 export interface ReservationStore {
   list(sorteo: SorteoId): Promise<Reservation[]>
   reserve(reservation: Omit<Reservation, 'reservadoEn'>): Promise<Reservation>
   update(sorteo: SorteoId, numero: number, nombre: string, telefono: string): Promise<void>
   release(sorteo: SorteoId, numero: number): Promise<void>
+  subscribe(sorteo: SorteoId, callback: () => void): () => void
 }
 
 const STORAGE_KEY = 'mdq-reservations-v1'
@@ -24,6 +26,11 @@ function writeLocal(reservations: Reservation[]) {
 }
 
 class LocalReservationStore implements ReservationStore {
+  subscribe(_sorteo: SorteoId, callback: () => void) {
+    window.addEventListener('mdq-reservations-changed', callback)
+    return () => window.removeEventListener('mdq-reservations-changed', callback)
+  }
+
   async list(sorteo: SorteoId) {
     return readLocal()
       .filter((item) => item.sorteo === sorteo)
@@ -33,11 +40,17 @@ class LocalReservationStore implements ReservationStore {
   async reserve(input: Omit<Reservation, 'reservadoEn'>) {
     const reservations = readLocal()
     const telefono = normalizePhone(input.telefono)
-    if (reservations.some((item) =>
+    const samePhoneReservations = reservations.filter((item) =>
       item.sorteo === input.sorteo &&
       normalizePhone(item.telefono) === telefono
-    )) {
-      throw new Error(`Este teléfono ya tiene un número reservado en el sorteo ${input.sorteo}.`)
+    )
+    const reservationLimit = input.sorteo === 'vip' ? 2 : 1
+    if (samePhoneReservations.length >= reservationLimit) {
+      throw new Error(
+        input.sorteo === 'vip'
+          ? 'Este teléfono ya alcanzó el máximo de 2 reservas en el sorteo VIP.'
+          : 'Este teléfono ya tiene un número reservado en el sorteo general.',
+      )
     }
     if (reservations.some((item) => item.sorteo === input.sorteo && item.numero === input.numero)) {
       throw new Error('Este número acaba de ser reservado.')
@@ -50,12 +63,18 @@ class LocalReservationStore implements ReservationStore {
   async update(sorteo: SorteoId, numero: number, nombre: string, telefono: string) {
     const reservations = readLocal()
     const cleanPhone = normalizePhone(telefono)
-    if (reservations.some((item) =>
+    const samePhoneCount = reservations.filter((item) =>
       item.sorteo === sorteo &&
       !(item.sorteo === sorteo && item.numero === numero) &&
       normalizePhone(item.telefono) === cleanPhone
-    )) {
-      throw new Error('Ese teléfono ya tiene un número reservado.')
+    ).length
+    const reservationLimit = sorteo === 'vip' ? 2 : 1
+    if (samePhoneCount >= reservationLimit) {
+      throw new Error(
+        sorteo === 'vip'
+          ? 'Ese teléfono ya alcanzó el máximo de 2 reservas en el sorteo VIP.'
+          : 'Ese teléfono ya tiene un número reservado.',
+      )
     }
     const index = reservations.findIndex((item) => item.sorteo === sorteo && item.numero === numero)
     if (index === -1) throw new Error('Reserva no encontrada.')
@@ -71,10 +90,32 @@ class LocalReservationStore implements ReservationStore {
 class SupabaseReservationStore implements ReservationStore {
   private url: string
   private anonKey: string
+  private client: SupabaseClient
 
   constructor(url: string, anonKey: string) {
     this.url = url
     this.anonKey = anonKey
+    this.client = createClient(url, anonKey)
+  }
+
+  subscribe(sorteo: SorteoId, callback: () => void) {
+    const channel = this.client
+      .channel(`reservas-${sorteo}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'reservas',
+          filter: `sorteo=eq.${sorteo}`,
+        },
+        callback,
+      )
+      .subscribe()
+
+    return () => {
+      void this.client.removeChannel(channel)
+    }
   }
 
   private async request(path: string, init: RequestInit = {}) {
@@ -108,27 +149,41 @@ class SupabaseReservationStore implements ReservationStore {
 
   async reserve(input: Omit<Reservation, 'reservadoEn'>) {
     const telefono = normalizePhone(input.telefono)
-    const existingResponse = await this.request(
-      `reservas?select=sorteo,numero,telefono_normalizado&telefono_normalizado=eq.${encodeURIComponent(telefono)}&sorteo=eq.${input.sorteo}`,
-    )
-    const existing = await existingResponse.json() as Array<{sorteo: SorteoId; numero: number}>
-    if (existing.length) {
-      throw new Error(`Este teléfono ya tiene reservado el número ${existing[0].numero}.`)
-    }
-    const reservadoEn = new Date().toISOString()
-    const response = await this.request('reservas', {
+    const response = await this.request('rpc/reservar_sorteo', {
       method: 'POST',
       headers: { Prefer: 'return=representation' },
       body: JSON.stringify({
-        sorteo: input.sorteo,
-        numero: input.numero,
-        nombre: input.nombre,
-        telefono,
-        reservado_en: reservadoEn,
+        p_sorteo: input.sorteo,
+        p_numero: input.numero,
+        p_nombre: input.nombre,
+        p_telefono: telefono,
       }),
     })
-    const [row] = await response.json() as Array<{numero: number}>
-    return { ...input, telefono, reservadoEn: reservadoEn, numero: row?.numero ?? input.numero }
+    const result = await response.json() as {
+      status: 'reservado' | 'numero_reservado' | 'telefono_reservado' | 'limite_reservas'
+      numero?: number
+      reservado_en?: string
+    }
+
+    if (result.status === 'numero_reservado') {
+      throw new Error(`El número ${result.numero ?? input.numero} acaba de ser reservado por otra persona.`)
+    }
+    if (result.status === 'telefono_reservado') {
+      throw new Error(`Este teléfono ya tiene reservado el número ${result.numero ?? ''}.`)
+    }
+    if (result.status === 'limite_reservas') {
+      throw new Error('Este teléfono ya alcanzó el máximo de 2 reservas en el sorteo VIP.')
+    }
+    if (result.status !== 'reservado') {
+      throw new Error('Los datos de la reserva no son válidos.')
+    }
+
+    return {
+      ...input,
+      telefono,
+      reservadoEn: result.reservado_en ?? new Date().toISOString(),
+      numero: result.numero ?? input.numero,
+    }
   }
 
   async update(sorteo: SorteoId, numero: number, nombre: string, telefono: string) {
@@ -137,8 +192,14 @@ class SupabaseReservationStore implements ReservationStore {
       `reservas?select=sorteo,numero,telefono_normalizado&telefono_normalizado=eq.${encodeURIComponent(cleanPhone)}&sorteo=eq.${sorteo}`
     )
     const existing = await existingResponse.json() as Array<{sorteo: SorteoId; numero: number}>
-    if (existing.some((item) => !(item.sorteo === sorteo && item.numero === numero))) {
-      throw new Error('Ese teléfono ya tiene un número reservado.')
+    const otherReservations = existing.filter((item) => !(item.sorteo === sorteo && item.numero === numero))
+    const reservationLimit = sorteo === 'vip' ? 2 : 1
+    if (otherReservations.length >= reservationLimit) {
+      throw new Error(
+        sorteo === 'vip'
+          ? 'Ese teléfono ya alcanzó el máximo de 2 reservas en el sorteo VIP.'
+          : 'Ese teléfono ya tiene un número reservado.',
+      )
     }
     await this.request(`reservas?sorteo=eq.${sorteo}&numero=eq.${numero}`, {
       method: 'PATCH',

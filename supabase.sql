@@ -50,32 +50,41 @@ alter table public.reservas
   generated always as (public.normalizar_telefono(telefono)) stored;
 
 drop index if exists public.reservas_telefono_unico;
-
 drop index if exists public.reservas_sorteo_telefono_unico;
-create unique index reservas_sorteo_telefono_unico
-  on public.reservas (sorteo, telefono_normalizado);
 
 create or replace function public.bloquear_telefono_duplicado()
 returns trigger
 language plpgsql
 as $$
+declare
+  telefono_limpio text;
+  cantidad_reservas integer;
+  limite_reservas integer;
 begin
-  if exists (
-    select 1
+  telefono_limpio := public.normalizar_telefono(new.telefono);
+  limite_reservas := case when new.sorteo = 'vip' then 2 else 1 end;
+
+  perform pg_advisory_xact_lock(
+    hashtextextended(new.sorteo || ':' || telefono_limpio, 0)
+  );
+
+  select count(*)
+  into cantidad_reservas
     from public.reservas existente
-    where existente.sorteo = new.sorteo
-      and existente.telefono_normalizado =
-        public.normalizar_telefono(new.telefono)
-      and not (
-        existente.sorteo = new.sorteo
-        and existente.numero = new.numero
-      )
-  ) then
-    raise exception 'Este teléfono ya tiene un número reservado.'
+  where existente.sorteo = new.sorteo
+    and existente.telefono_normalizado = telefono_limpio
+    and not (
+      tg_op = 'UPDATE'
+      and existente.sorteo = old.sorteo
+      and existente.numero = old.numero
+    );
+
+  if cantidad_reservas >= limite_reservas then
+    raise exception 'Límite de reservas alcanzado para este teléfono.'
       using errcode = '23505';
   end if;
 
-  new.telefono = public.normalizar_telefono(new.telefono);
+  new.telefono = telefono_limpio;
   return new;
 end;
 $$;
@@ -107,3 +116,137 @@ create policy "liberar reservas" on public.reservas
 
 grant select, insert, update, delete on public.reservas to anon;
 grant select, insert, update, delete on public.reservas to authenticated;
+
+alter table public.reservas replica identity full;
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'reservas'
+  ) then
+    alter publication supabase_realtime add table public.reservas;
+  end if;
+end;
+$$;
+
+create or replace function public.reservar_sorteo(
+  p_sorteo text,
+  p_numero integer,
+  p_nombre text,
+  p_telefono text
+)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  telefono_limpio text;
+  reservado_existente integer;
+  cantidad_reservas integer;
+  limite_reservas integer;
+  reservado_en_resultado timestamptz;
+  nuevo_nombre text;
+begin
+  if p_sorteo not in ('general', 'vip') then
+    return jsonb_build_object('status', 'datos_invalidos');
+  end if;
+
+  telefono_limpio := public.normalizar_telefono(p_telefono);
+  nuevo_nombre := btrim(coalesce(p_nombre, ''));
+
+  if nuevo_nombre = '' or telefono_limpio = '' then
+    return jsonb_build_object('status', 'datos_invalidos');
+  end if;
+
+  limite_reservas := case when p_sorteo = 'vip' then 2 else 1 end;
+
+  perform pg_advisory_xact_lock(
+    hashtextextended(p_sorteo || ':' || telefono_limpio, 0)
+  );
+
+  select numero
+  into reservado_existente
+  from public.reservas
+  where sorteo = p_sorteo and numero = p_numero;
+
+  if reservado_existente is not null then
+    return jsonb_build_object(
+      'status', 'numero_reservado',
+      'numero', reservado_existente
+    );
+  end if;
+
+  select count(*), coalesce(min(numero), 0)
+  into cantidad_reservas, reservado_existente
+  from public.reservas existente
+  where existente.sorteo = p_sorteo
+    and existente.telefono_normalizado = telefono_limpio;
+
+  if cantidad_reservas >= limite_reservas then
+    return jsonb_build_object(
+      'status',
+      'limite_reservas',
+      'numero',
+      reservado_existente
+    );
+  end if;
+
+  begin
+    insert into public.reservas (
+      sorteo,
+      numero,
+      nombre,
+      telefono
+    )
+    values (
+      p_sorteo,
+      p_numero,
+      nuevo_nombre,
+      telefono_limpio
+    )
+    returning reservado_en into reservado_en_resultado;
+  exception
+    when unique_violation then
+      select numero
+      into reservado_existente
+      from public.reservas
+      where sorteo = p_sorteo and numero = p_numero;
+
+      if reservado_existente is not null then
+        return jsonb_build_object(
+          'status', 'numero_reservado',
+          'numero', reservado_existente
+        );
+      end if;
+
+      select count(*), coalesce(min(numero), 0)
+      into cantidad_reservas, reservado_existente
+      from public.reservas existente
+      where existente.sorteo = p_sorteo
+        and existente.telefono_normalizado = telefono_limpio;
+
+      if cantidad_reservas >= limite_reservas then
+        return jsonb_build_object(
+          'status', 'limite_reservas',
+          'numero', reservado_existente
+        );
+      end if;
+
+      return jsonb_build_object('status', 'numero_reservado');
+  end;
+
+  return jsonb_build_object(
+    'status', 'reservado',
+    'numero', p_numero,
+    'reservado_en', reservado_en_resultado
+  );
+end;
+$$;
+
+grant execute on function public.reservar_sorteo(text, integer, text, text)
+to anon, authenticated;
