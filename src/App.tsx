@@ -290,7 +290,7 @@ function SorteoPage({ sorteo }: { sorteo: SorteoId }) {
       const sorteoReservations = savedReservations.filter((item) => item.sorteo === sorteoId)
       setBrowserLocked(
         sorteoId === 'vip'
-          ? sorteoReservations.length >= 2
+          ? sorteoReservations.length >= 3
           : sorteoReservations.length >= 1,
       )
     } catch {
@@ -346,7 +346,7 @@ function SorteoPage({ sorteo }: { sorteo: SorteoId }) {
         {browserLocked && (
           <p className="browser-reserved-message">
             {sorteoId === 'vip'
-              ? 'Ya reservaste los 2 números disponibles para tu teléfono en este sorteo.'
+              ? 'Ya reservaste los 3 números disponibles para tu teléfono en este sorteo.'
               : 'Ya reservaste un número en este sorteo. No puedes seleccionar otro.'}
           </p>
         )}
@@ -419,7 +419,7 @@ function SorteoPage({ sorteo }: { sorteo: SorteoId }) {
             const sorteoReservations = savedReservations.filter((item) => item.sorteo === reservation.sorteo)
             setBrowserLocked(
               reservation.sorteo === 'vip'
-                ? sorteoReservations.length >= 2
+                ? sorteoReservations.length >= 3
                 : true,
             )
             void load()

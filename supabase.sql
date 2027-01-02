@@ -62,7 +62,7 @@ declare
   limite_reservas integer;
 begin
   telefono_limpio := public.normalizar_telefono(new.telefono);
-  limite_reservas := case when new.sorteo = 'vip' then 2 else 1 end;
+  limite_reservas := case when new.sorteo = 'vip' then 3 else 1 end;
 
   perform pg_advisory_xact_lock(
     hashtextextended(new.sorteo || ':' || telefono_limpio, 0)
@@ -163,7 +163,7 @@ begin
     return jsonb_build_object('status', 'datos_invalidos');
   end if;
 
-  limite_reservas := case when p_sorteo = 'vip' then 2 else 1 end;
+  limite_reservas := case when p_sorteo = 'vip' then 3 else 1 end;
 
   perform pg_advisory_xact_lock(
     hashtextextended(p_sorteo || ':' || telefono_limpio, 0)

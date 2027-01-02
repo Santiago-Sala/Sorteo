@@ -44,11 +44,11 @@ class LocalReservationStore implements ReservationStore {
       item.sorteo === input.sorteo &&
       normalizePhone(item.telefono) === telefono
     )
-    const reservationLimit = input.sorteo === 'vip' ? 2 : 1
+    const reservationLimit = input.sorteo === 'vip' ? 3 : 1
     if (samePhoneReservations.length >= reservationLimit) {
       throw new Error(
         input.sorteo === 'vip'
-          ? 'Este teléfono ya alcanzó el máximo de 2 reservas en el sorteo VIP.'
+          ? 'Este teléfono ya alcanzó el máximo de 3 reservas en el sorteo VIP.'
           : 'Este teléfono ya tiene un número reservado en el sorteo general.',
       )
     }
@@ -68,11 +68,11 @@ class LocalReservationStore implements ReservationStore {
       !(item.sorteo === sorteo && item.numero === numero) &&
       normalizePhone(item.telefono) === cleanPhone
     ).length
-    const reservationLimit = sorteo === 'vip' ? 2 : 1
+    const reservationLimit = sorteo === 'vip' ? 3 : 1
     if (samePhoneCount >= reservationLimit) {
       throw new Error(
         sorteo === 'vip'
-          ? 'Ese teléfono ya alcanzó el máximo de 2 reservas en el sorteo VIP.'
+          ? 'Ese teléfono ya alcanzó el máximo de 3 reservas en el sorteo VIP.'
           : 'Ese teléfono ya tiene un número reservado.',
       )
     }
@@ -172,7 +172,7 @@ class SupabaseReservationStore implements ReservationStore {
       throw new Error(`Este teléfono ya tiene reservado el número ${result.numero ?? ''}.`)
     }
     if (result.status === 'limite_reservas') {
-      throw new Error('Este teléfono ya alcanzó el máximo de 2 reservas en el sorteo VIP.')
+      throw new Error('Este teléfono ya alcanzó el máximo de 3 reservas en el sorteo VIP.')
     }
     if (result.status !== 'reservado') {
       throw new Error('Los datos de la reserva no son válidos.')
@@ -193,11 +193,11 @@ class SupabaseReservationStore implements ReservationStore {
     )
     const existing = await existingResponse.json() as Array<{sorteo: SorteoId; numero: number}>
     const otherReservations = existing.filter((item) => !(item.sorteo === sorteo && item.numero === numero))
-    const reservationLimit = sorteo === 'vip' ? 2 : 1
+    const reservationLimit = sorteo === 'vip' ? 3 : 1
     if (otherReservations.length >= reservationLimit) {
       throw new Error(
         sorteo === 'vip'
-          ? 'Ese teléfono ya alcanzó el máximo de 2 reservas en el sorteo VIP.'
+          ? 'Ese teléfono ya alcanzó el máximo de 3 reservas en el sorteo VIP.'
           : 'Ese teléfono ya tiene un número reservado.',
       )
     }
